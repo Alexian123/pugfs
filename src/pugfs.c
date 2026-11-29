@@ -856,7 +856,31 @@ pugfs_fd pugfs_fopen(PUGFS *fs, PATH *path, pugfs_file_mode_t mode) {
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_FILE)
         return -2; // can only open files
 
-    return _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
+
+    int fd = _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
+    if (fd <= 0) return -3;
+
+    // if mode is WRITE, file should be truncated
+    if (mode == PUGFS_FILE_MODE_WRITE) {
+        // truncate to 0 bytes
+        res = pugfs_trunc(fs, path, 0);
+        if (res < 0)
+            return -4;
+
+        // free the old fd
+        res = _pugfs_free_fd(fs, fd);
+        if (res != 0)
+            return -5;
+
+        // reread the entry
+        res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
+        if (res != 0) return res;
+
+        // alloc new fd
+        return _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
+    }
+
+    return fd;
 }
 
 int pugfs_fclose(PUGFS *fs, pugfs_fd fd) {

@@ -1,6 +1,7 @@
 #include "shell.h"
 #include "disk_img.h"
 #include "path.h"
+#include "shell_progs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -254,6 +255,17 @@ static int _shell_execute_1_arg(PUGFS *fs, const char *cmd, const char *arg1) {
         path_to_string(p, working_dir);
 
         return EXIT_SUCCESS;
+    } else if (STREQ(cmd, "cat")) {
+        if (!arg1) {
+            printf("Usage: cat <filepath>\n");
+            return EXEC_ERR_GENERAL;
+        } else {
+            PATH *p = _shell_parse_path(arg1);
+            if (!p) return EXEC_ERR_GENERAL;
+            int res = cat(fs, p);
+            path_destroy(p);
+            return res;
+        }
     }
     return EXEC_CONTINUE;
 }
@@ -329,13 +341,40 @@ static int _shell_execute_3_args(PUGFS *fs, const char *cmd, const char *arg1, c
             path_destroy(pdst);
             return res;
         }
+    } else if (STREQ(cmd, "echo")) {
+        if (!arg1 || (!arg2 && arg3) || (arg2 && !arg3)) {
+            printf("Usage: echo <text> [>/>> outputfile]\n");
+            return EXEC_ERR_GENERAL;
+        } else {
+            if (arg2 && arg3) {
+                PATH *p = _shell_parse_path(arg3);
+                if (!p) return EXEC_ERR_GENERAL;
+
+                int overwrite = -1;
+                if (STREQ(arg2, ">")) {
+                    overwrite = 1;
+                } else if (STREQ(arg2, ">>")) {
+                    overwrite = 0;
+                } else {
+                    printf("Usage: echo <text> [>/>> outputfile]\n");
+                    return EXEC_ERR_GENERAL;
+                }
+
+                int res = echo(fs, p, overwrite, arg1);
+                path_destroy(p);
+                return res;
+            }
+
+            printf("%s\n", arg1);
+            return EXEC_SUCCESS;
+        }
     }
     return EXEC_CONTINUE;
 }
 
 static void _shell_print_help() {
     printf("Avaliable commands:\n");
-    printf("exit\ntouch\ndel\nmkdir\nrmdir\nls\ntrunc\nmv\ncp\ncd\n\n");
+    printf("exit\ntouch\ndel\nmkdir\nrmdir\nls\ntrunc\nmv\ncp\ncd\ncat\necho\n\n");
 }
 
 static PATH* _shell_parse_path(const char *path) {
