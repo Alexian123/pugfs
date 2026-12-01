@@ -267,22 +267,22 @@ static inline void _pugfs_set_entry_size(struct pugfs_dir_entry *entry, uint64_t
 }
 
 int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_cluster) {
-    if (!img || reserved_sectors < 1 || sectors_per_cluster < 1) return -1;
+    if (!img || reserved_sectors < 1 || sectors_per_cluster < 1) return PUGFS_ERR_INVALID_ARG;
 
     int disk_sector_size = disk_img_get_sector_size(img);
-    if (disk_sector_size <= 0) return -1;
+    if (disk_sector_size <= 0) return PUGFS_ERR_UNKNOWN;
 
     if ((uint32_t) disk_sector_size < sizeof(struct pugfs_dir_entry))
-        return -1;
+        return PUGFS_ERR_UNKNOWN;
 
     uint32_t total_sectors = disk_img_get_total_sectors(img);
     // disk is way too small
-    if (total_sectors < 100) return -1;
+    if (total_sectors < 100) return PUGFS_ERR_UNKNOWN;
 
-    if (sectors_per_cluster >= total_sectors) return -1;
+    if (sectors_per_cluster >= total_sectors) return PUGFS_ERR_UNKNOWN;
 
     uint32_t entries_per_sector = (uint32_t)disk_sector_size / PUGFS_FTABLE_ENTRY_BYTES;
-    if (entries_per_sector == 0) return -1;
+    if (entries_per_sector == 0) return PUGFS_ERR_UNKNOWN;
 
     uint32_t ftable_sectors = 0, data_sectors = 0;
     int res = _pugfs_calculate_ftable_and_data_sizes(
@@ -293,10 +293,10 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
         &ftable_sectors,
         &data_sectors
     );
-    if (res < 0) return -2;
+    if (res < 0) return PUGFS_ERR_INVALID_FTABLE;
 
     PUGFS *fs = _pugfs_create(img);
-    if (!fs) return -3;
+    if (!fs) return PUGFS_ERR_NO_MEMORY;
 
     // create and write the header
     fs->header.magic = PUGFS_MAGIC_NUMBER;
@@ -315,7 +315,7 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
     fs->header.checksum = _pugfs_header_checksum(&fs->header);
     res = disk_img_stream_write_bytes(fs->stream, sizeof(struct pugfs_header), &fs->header);
     if (res != sizeof(struct pugfs_header)) {
-        res = -4;
+        res = PUGFS_ERR_WRITE_FAIL;
         goto format_exit;
     }
 
@@ -326,13 +326,13 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
 
     res = disk_img_stream_seek(fs->stream, reserved_sectors, 0);
     if (res != 0) {
-        res = -5;
+        res = PUGFS_ERR_STREAM_SEEK_FAIL;
         goto format_exit;
     }
 
     res = disk_img_stream_write_sectors(fs->stream, 1, fs->buf);
     if (res != 1) {
-        res = -6;
+        res = PUGFS_ERR_WRITE_FAIL;
         goto format_exit;
     }
 
@@ -340,7 +340,7 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
     for (uint32_t i = 1; i < ftable_sectors; ++i) {
         res = disk_img_stream_write_sectors(fs->stream, 1, fs->buf);
         if (res != 1) {
-            res = -7;
+            res = PUGFS_ERR_WRITE_FAIL;
             goto format_exit;
         }
     }
@@ -352,17 +352,17 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
 
     res = disk_img_stream_seek(fs->stream, reserved_sectors + ftable_sectors, 0);
     if (res != 0) {
-        res = -5;
+        res = PUGFS_ERR_STREAM_SEEK_FAIL;
         goto format_exit;
     }
 
     res = disk_img_stream_write_bytes(fs->stream, sizeof(struct pugfs_dir_entry), &eod);
     if (res != sizeof(struct pugfs_dir_entry)) {
-        res = -6;
+        res = PUGFS_ERR_WRITE_FAIL;
         goto format_exit;
     }
 
-    res = 0; // mark success
+    res = PUGFS_ERR_OK; // mark success
 format_exit:
     pugfs_destroy(fs);
     return res;
@@ -409,9 +409,9 @@ void pugfs_destroy(PUGFS *fs) {
 }
 
 int pugfs_touch(PUGFS *fs, PATH *path) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t index_in_cluster = 0, cluster_index = 0;
@@ -422,74 +422,79 @@ int pugfs_touch(PUGFS *fs, PATH *path) {
         entry.last_access_ts = 1; // TODO: set to now
 
         res = _pugfs_write_dir_entry_to_data_cluster(fs, cluster_index, index_in_cluster, &entry);
-        if (res < 0) return -2;
+        if (res < 0) return PUGFS_ERR_WRITE_FAIL;
 
-        return -10;
+        return PUGFS_ERR_OK;
     }
 
-    return _pugfs_create_new_dir_entry_absolute(fs, path, PUGFS_DIR_ENTRY_TYPE_FILE, NULL, NULL, NULL);
+    res = _pugfs_create_new_dir_entry_absolute(fs, path, PUGFS_DIR_ENTRY_TYPE_FILE, NULL, NULL, NULL);
+    if (res < 0) {
+        return PUGFS_ERR_WRITE_FAIL;
+    }
+
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_delete(PUGFS *fs, PATH *path) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t index_in_cluster = 0, cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
     if (res != 0) {
         // file doesnt exist, nothing to do
-        return -10;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     // ensure entry is valid file
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_FILE) {
-        return -3; // not a file
+        return PUGFS_ERR_NOT_A_FILE;
     }
 
     // mark entry as free and write it back
     entry.type = PUGFS_DIR_ENTRY_TYPE_FREE;
     res = _pugfs_write_dir_entry_to_data_cluster(fs, cluster_index, index_in_cluster, &entry);
     if (res != 0) {
-        return -1; // failed to update entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to update entry
     }
 
     // free content cluster chain
     res = _pugfs_free_cluster_chain(fs, entry.starting_cluster_index);
     if (res != 0) {
-        return -2; // failed to free chain
+        return PUGFS_ERR_WRITE_FAIL; // failed to free chain
     }
 
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_trunc(PUGFS *fs, PATH *path, uint64_t new_size) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     if (fs->params.bytes_per_cluster == 0 || fs->params.data_clusters == 0)
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t index_in_cluster = 0, cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
     if (res != 0) {
         // file doesnt exist
-        return -1;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     // ensure entry is valid file
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_FILE) {
-        return -2; // not a file
+        return PUGFS_ERR_NOT_A_FILE;
     }
 
     uint64_t entry_size = _pugfs_get_entry_size(&entry);
 
     // ensure file size is larger than new size
     if (entry_size <= new_size) {
-        return 1; // nothing to do
+        return PUGFS_ERR_OK; // nothing to do
     }
 
     uint64_t new_file_clusters = new_size / fs->params.bytes_per_cluster;
@@ -504,125 +509,130 @@ int pugfs_trunc(PUGFS *fs, PATH *path, uint64_t new_size) {
 
     uint32_t cluster = entry.starting_cluster_index;
     if (cluster < 1 || cluster > fs->params.data_clusters)
-        return -3;
+        return PUGFS_ERR_INVALID_FTABLE;
 
     for (uint32_t i = 1; i < new_file_clusters; ++i) {
         cluster = _pugfs_read_ftable_entry(fs, cluster);
 
         if (cluster < 1 || cluster > fs->params.data_clusters)
-            return -3;
+            return PUGFS_ERR_INVALID_FTABLE;
     }
 
     uint32_t next_cluster = _pugfs_read_ftable_entry(fs, cluster);
     if (next_cluster != PUGFS_FTABLE_ENTRY_EOC &&
         (next_cluster < 1 || next_cluster > fs->params.data_clusters))
-        return -3;
+        return PUGFS_ERR_INVALID_FTABLE;
 
     // terminate retained chain
     res = _pugfs_write_ftable_entry(fs, cluster, PUGFS_FTABLE_ENTRY_EOC);
     if (res != 0) {
-        return -4; // failed to update ftable entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to update ftable entry
     }
 
     // update logical entry size and write it back
     _pugfs_set_entry_size(&entry, new_size);
     res = _pugfs_write_dir_entry_to_data_cluster(fs, cluster_index, index_in_cluster, &entry);
     if (res != 0) {
-        return -6; // failed to update entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to update entry
     }
 
     // release remainder of chain
     if (next_cluster != PUGFS_FTABLE_ENTRY_EOC) {
         res = _pugfs_free_cluster_chain(fs, next_cluster);
         if (res != 0) {
-            return -5; // failed to free cluster chain
+            return PUGFS_ERR_WRITE_FAIL; // failed to free cluster chain
         }
     }
 
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_mkdir(PUGFS *fs, PATH *path) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t index_in_cluster = 0, cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
     if (res == 0) {
         // dir already exists, no touching!
-        return -10;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
-    return _pugfs_create_new_dir_entry_absolute(fs, path, PUGFS_DIR_ENTRY_TYPE_DIR, NULL, NULL, NULL);
+    res = _pugfs_create_new_dir_entry_absolute(fs, path, PUGFS_DIR_ENTRY_TYPE_DIR, NULL, NULL, NULL);
+    if (res < 0) {
+        return PUGFS_ERR_WRITE_FAIL;
+    }
+
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_rmdir(PUGFS *fs, PATH *path) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     // do not remove the root dir (unless?? jk)
     PATH_TOKEN *tok = path_get_first_token(path);
     if (!tok) // path is empty
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t index_in_cluster = 0, cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
     if (res != 0) {
         // dir doesnt exist, nothing to do
-        return -10;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     // ensure entry is valid dir
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_DIR) {
-        return -3; // not a dir
+        return PUGFS_ERR_NOT_A_DIR;
     }
 
     // enusre dir is empty
     res = _pugfs_dir_is_empty(fs, &entry);
     if (res <= 0) {
-        return -4; // dir not empty
+        return PUGFS_ERR_DIR_NOT_EMPTY;
     }
 
     // mark entry as free and write it back
     entry.type = PUGFS_DIR_ENTRY_TYPE_FREE;
     res = _pugfs_write_dir_entry_to_data_cluster(fs, cluster_index, index_in_cluster, &entry);
     if (res != 0) {
-        return -1; // failed to update entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to update entry
     }
 
     // free content cluster chain
     res = _pugfs_free_cluster_chain(fs, entry.starting_cluster_index);
     if (res != 0) {
-        return -2; // failed to free chain
+        return PUGFS_ERR_WRITE_FAIL; // failed to free chain
     }
 
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
-    if (!fs || !src || !dst) return -1;
+    if (!fs || !src || !dst) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, src) || !_pugfs_path_is_valid(fs, dst))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     // check if paths are equal
     if (path_equals(src, dst) == 1) {
-        return 0;
+        return PUGFS_ERR_OK;
     }
 
     // check if dst is child of src
     if (path_is_child_of(dst, src) == 1) {
-        return -9;
+        return PUGFS_ERR_DST_IS_CHILD_OF_SRC;
     }
 
     struct pugfs_dir_entry src_entry;
     uint32_t src_index_in_cluster = 0, src_cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, src, &src_entry, &src_index_in_cluster, &src_cluster_index);
     if (res != 0) {
-        return -1;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     struct pugfs_dir_entry dst_entry;
@@ -630,27 +640,27 @@ int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     res = _pugfs_find_dir_entry_absolute(fs, dst, &dst_entry, &dst_index_in_cluster, &dst_cluster_index);
     if (res == 0) {
         if (!overwrite) {
-            return -2; // dst already exists
+            return PUGFS_ERR_NEED_OVERWRITE; // dst already exists
         }
         // will replace dest
 
         // check matching types
         if (src_entry.type != dst_entry.type) {
-            return -8; // type mismatch
+            return PUGFS_ERR_TYPE_MISMATCH; // type mismatch
         }
 
         // if dir, check if it is empty
         if (dst_entry.type == PUGFS_DIR_ENTRY_TYPE_DIR) {
             res = _pugfs_dir_is_empty(fs, &dst_entry);
             if (res <= 0) {
-                return -7; // dir not empty
+                return PUGFS_ERR_DIR_NOT_EMPTY; // dir not empty
             }
         }
     } else {
         // create new entry at dest with the same type as src (so it preallocates a cluster)
         res = _pugfs_create_new_dir_entry_absolute(fs, dst, src_entry.type, &dst_entry, &dst_index_in_cluster, &dst_cluster_index);
         if (res != 0) {
-            return -3; // failed to create new entry
+            return PUGFS_ERR_WRITE_FAIL; // failed to create new entry
         }
     }
     // by this point, dst_entry and indices are valid (I hope)
@@ -676,7 +686,7 @@ int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
         uint32_t new_dest_chain_start = 0;
         res = _pugfs_duplicate_cluster_chain(fs, src_entry.starting_cluster_index, &new_dest_chain_start);
         if (res != 0) {
-            return -10;
+            return PUGFS_ERR_WRITE_FAIL;
         }
         dst_entry.starting_cluster_index = new_dest_chain_start;
         // all that's left is to write the dir entry to disk
@@ -684,14 +694,14 @@ int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
         // pass it over to the recursive function
         res = _pugfs_copy_dir_contents_rec(fs, &src_entry, &dst_entry);
         if (res != 0) {
-            return -11;
+            return PUGFS_ERR_WRITE_FAIL;
         }
     }
 
     // write the dst entry back to disk
     res = _pugfs_write_dir_entry_to_data_cluster(fs, dst_cluster_index, dst_index_in_cluster, &dst_entry);
     if (res != 0) {
-        return -4; // failed to write dst entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to write dst entry
     }
 
     // free old cluster chain of dest if it was a file
@@ -699,33 +709,33 @@ int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     if (old_dest_chain_start != 0) {
         res = _pugfs_free_cluster_chain(fs, old_dest_chain_start);
         if (res != 0) {
-            return -6;
+            return PUGFS_ERR_WRITE_FAIL;
         }
     }
 
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_move(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
-    if (!fs || !src || !dst) return -1;
+    if (!fs || !src || !dst) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, src) || !_pugfs_path_is_valid(fs, dst))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     // check if paths are equal
     if (path_equals(src, dst) == 1) {
-        return 0;
+        return PUGFS_ERR_OK;
     }
 
     // check if dst is child of src
     if (path_is_child_of(dst, src) == 1) {
-        return -9;
+        return PUGFS_ERR_DST_IS_CHILD_OF_SRC;
     }
 
     struct pugfs_dir_entry src_entry;
     uint32_t src_index_in_cluster = 0, src_cluster_index = 0;
     int res = _pugfs_find_dir_entry_absolute(fs, src, &src_entry, &src_index_in_cluster, &src_cluster_index);
     if (res != 0) {
-        return -1;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     struct pugfs_dir_entry dst_entry;
@@ -733,27 +743,27 @@ int pugfs_move(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     res = _pugfs_find_dir_entry_absolute(fs, dst, &dst_entry, &dst_index_in_cluster, &dst_cluster_index);
     if (res == 0) {
         if (!overwrite) {
-            return -2; // dst already exists
+            return PUGFS_ERR_NEED_OVERWRITE; // dst already exists
         }
         // will replace dest
 
         // check matching types
         if (src_entry.type != dst_entry.type) {
-            return -8; // type mismatch
+            return PUGFS_ERR_TYPE_MISMATCH; // type mismatch
         }
 
         // if dir, check if it is empty
         if (dst_entry.type == PUGFS_DIR_ENTRY_TYPE_DIR) {
             res = _pugfs_dir_is_empty(fs, &dst_entry);
             if (res <= 0) {
-                return -7; // dir not empty
+                return PUGFS_ERR_DIR_NOT_EMPTY; // dir not empty
             }
         }
     } else {
         // create new free entry at dest (no cluster will be allocated for data)
         res = _pugfs_create_new_dir_entry_absolute(fs, dst, PUGFS_DIR_ENTRY_TYPE_FREE, &dst_entry, &dst_index_in_cluster, &dst_cluster_index);
         if (res != 0) {
-            return -3; // failed to create new entry
+            return PUGFS_ERR_WRITE_FAIL; // failed to create new entry
         }
     }
     // by this point, dst_entry and indices are valid
@@ -773,52 +783,52 @@ int pugfs_move(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     // write the dst entry back to disk
     res = _pugfs_write_dir_entry_to_data_cluster(fs, dst_cluster_index, dst_index_in_cluster, &dst_entry);
     if (res != 0) {
-        return -4; // failed to write dst entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to write dst entry
     }
     
     // mark the src entry as free and write it back
     src_entry.type = PUGFS_DIR_ENTRY_TYPE_FREE;
     res = _pugfs_write_dir_entry_to_data_cluster(fs, src_cluster_index, src_index_in_cluster, &src_entry);
     if (res != 0) {
-        return -5; // failed to write src entry
+        return PUGFS_ERR_WRITE_FAIL; // failed to write src entry
     }
 
     // free old cluster chain of dest if not newly created
     if (old_dest_chain_start != 0) {
         res = _pugfs_free_cluster_chain(fs, old_dest_chain_start);
         if (res != 0) {
-            return -6;
+            return PUGFS_ERR_WRITE_FAIL;
         }
     }
     
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_lsdir_begin(PUGFS *fs, PATH *path) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, NULL, NULL);
     if (res != 0) { // dir not found
-        return -2;
+        return PUGFS_ERR_NOT_FOUND;
     }
 
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_DIR) {
-        return -3; // not a dir
+        return PUGFS_ERR_NOT_A_DIR; // not a dir
     }
 
     res = _pugfs_iter_begin(&fs->lsdir, &entry);
     if (res != 0) {
-        return -4; // iter error
+        return PUGFS_ERR_ITER_FAIL; // iter error
     }
 
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_lsdir_next(PUGFS *fs, struct pugfs_filestat *stat_out) {
-    if (!fs) return -1;
+    if (!fs) return PUGFS_ERR_INVALID_ARG;
     
     int res = 0;
     struct pugfs_dir_entry *entry = NULL;
@@ -837,16 +847,16 @@ int pugfs_lsdir_next(PUGFS *fs, struct pugfs_filestat *stat_out) {
     if (stat_out) {
         res = _pugfs_get_dir_entry_stats(entry, stat_out);
         if (res != 0) 
-            return -2;
+            return PUGFS_ERR_ITER_FAIL; // failed to get stats
     }
 
     return 1;
 }
 
 pugfs_fd pugfs_fopen(PUGFS *fs, PATH *path, pugfs_file_mode_t mode) {
-    if (!fs || !path) return -1;
+    if (!fs || !path) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     uint32_t cluster_index = 0, index_in_cluster = 0;
@@ -854,61 +864,68 @@ pugfs_fd pugfs_fopen(PUGFS *fs, PATH *path, pugfs_file_mode_t mode) {
     if (res != 0) return res;
 
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_FILE)
-        return -2; // can only open files
+        return PUGFS_ERR_NOT_A_FILE; // can only open files
 
 
     int fd = _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
-    if (fd <= 0) return -3;
+    if (fd <= 0) return PUGFS_ERR_NO_MEMORY;
 
     // if mode is WRITE, file should be truncated
     if (mode == PUGFS_FILE_MODE_WRITE) {
         // truncate to 0 bytes
         res = pugfs_trunc(fs, path, 0);
         if (res < 0)
-            return -4;
+            return res;
 
         // free the old fd
         res = _pugfs_free_fd(fs, fd);
         if (res != 0)
-            return -5;
+            return PUGFS_ERR_NO_MEMORY;
 
         // reread the entry
         res = _pugfs_find_dir_entry_absolute(fs, path, &entry, &index_in_cluster, &cluster_index);
-        if (res != 0) return res;
+        if (res != 0) 
+            return PUGFS_ERR_READ_FAIL;
 
         // alloc new fd
-        return _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
+        fd = _pugfs_alloc_fd(fs, &entry, mode, cluster_index, index_in_cluster);
+        if (fd <= 0) return PUGFS_ERR_NO_MEMORY;
     }
 
     return fd;
 }
 
 int pugfs_fclose(PUGFS *fs, pugfs_fd fd) {
-    if (!fs || fd < 1 || fd > PUGFS_MAX_FILE_DESCRIPTORS) return -1;
-    return _pugfs_free_fd(fs, fd);
+    if (!fs || fd < 1 || fd > PUGFS_MAX_FILE_DESCRIPTORS) return PUGFS_ERR_INVALID_ARG;
+    int res = _pugfs_free_fd(fs, fd);
+    if (res != 0) return PUGFS_ERR_NO_MEMORY;
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_fstat(PUGFS *fs, PATH *path, struct pugfs_filestat *stat_out) {
-    if (!fs || !path || !stat_out) return -1;
+    if (!fs || !path || !stat_out) return PUGFS_ERR_INVALID_ARG;
     if (!_pugfs_path_is_valid(fs, path))
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_dir_entry entry;
     int res = _pugfs_find_dir_entry_absolute(fs, path, &entry, NULL, NULL);
     if (res != 0) return res;
 
     if (entry.type != PUGFS_DIR_ENTRY_TYPE_FILE && entry.type != PUGFS_DIR_ENTRY_TYPE_DIR)
-        return -2; // entry type does not support stats
+        return PUGFS_ERR_TYPE_MISMATCH; // entry type does not support stats
 
-    return _pugfs_get_dir_entry_stats(&entry, stat_out);
+    res = _pugfs_get_dir_entry_stats(&entry, stat_out);
+    if (res != 0) return PUGFS_ERR_UNKNOWN;
+
+    return PUGFS_ERR_OK;
 }
 
 int pugfs_fseek(PUGFS *fs, pugfs_fd fd, int offset, pugfs_seek_mode_t whence) {
     if (!fs || fd < 1 || fd > PUGFS_MAX_FILE_DESCRIPTORS)
-        return -1;
+        return PUGFS_ERR_INVALID_ARG;
 
     struct pugfs_file_descriptor *desc = &fs->file_descriptors[(int)fd - 1];
-    if (desc->fd != fd) return -2;
+    if (desc->fd != fd) return PUGFS_ERR_INVALID_ARG;
 
     uint64_t entry_size = _pugfs_get_entry_size(&desc->entry);
     uint64_t new_pos = 0;
@@ -927,14 +944,14 @@ int pugfs_fseek(PUGFS *fs, pugfs_fd fd, int offset, pugfs_seek_mode_t whence) {
             break;
 
         default:
-            return -1;
+            return PUGFS_ERR_INVALID_ARG;
     }
 
     if (new_pos > entry_size)
-        return -3;
+        return PUGFS_ERR_INVALID_ARG;
 
     desc->byte_pos = new_pos;
-    return 0;
+    return PUGFS_ERR_OK;
 }
 
 size_t pugfs_fread(PUGFS *fs, void *dst, size_t size, size_t nmemb, pugfs_fd fd) {
@@ -1148,7 +1165,13 @@ static PUGFS* _pugfs_create(DISK_IMG *img) {
         free(fs);
         return NULL;
     }
-    disk_img_stream_seek(fs->stream, 0, 0);
+
+    int res = disk_img_stream_seek(fs->stream, 0, 0);
+    if (res < 0) {
+        free(fs->buf);
+        free(fs);
+        return NULL;
+    }
 
     return fs;
 }

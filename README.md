@@ -1,6 +1,60 @@
 # pugfs
 
-## Layout
+## Table of contents
+
+- [Introduction](#introduction)
+- [Creating a disk image](#creating-a-disk-image)
+- [Building and running the shell](#building-and-running-the-shell)
+- [Running without the makefile](#running-without-the-makefile)
+- [Disk layout](#disk-layout)
+- [API Documentation](#api-documentation)
+
+---
+
+## Introduction
+
+PugFS is a very simple filesystem created for the mops-os project. It is similar to the FAT filesystem, with some simplifications and quality of life improvements. 
+
+This repository contains the PugFS library, an interactive shell, and utilities for working with disk images and paths. 
+
+The main program runs the shell, which can be used to manage the files in disk images formatted with pugfs. Typing **help** inside the shell will provide a list of all the available commands.
+
+---
+
+## Creating a disk image
+
+An image can be created manually with **dd**, or by calling the following script with the output file path as an argument:
+```sh
+./scripts/create_empty_image.sh test.img
+```
+
+---
+
+## Building and running the shell
+
+The path *./test.img* is hardcoded in the makefile for testing purposes. Using a different path will require editing the makefile or running the program manually.
+
+```sh
+make clean run
+```
+
+The program will try to mount the provided image file. If it cannot find a valid pugfs header at the beginning of the image, the program will ask the user for permission to format it. After formatting, the image will be mounted and the shell will start.
+
+---
+
+## Running without the makefile
+
+```sh
+pugfs 512 ./test.img
+```
+
+The first argument represents the sector size (in bytes) required by the disk image utility. It must be a multiple of *512*, but no larger than *4096*.
+
+The second argument represents the path to the disk image file. Ideally, it should be large enough to contain at least 200 sectors and its contents should be zeroed before attempting to format it.
+
+---
+
+## Disk layout
 
 ### Sections
 
@@ -72,3 +126,11 @@ struct pugfs_dir_entry
 | `0xFE` | Bad entry |
 | `0xFD` | Directory |
 | `0xFC` | Regular file |
+
+---
+
+## API Documentation
+
+- [PugFS API Reference](docs/PugFS_API.md)
+- [Disk Image API Reference](docs/Disk_Img_API.md)
+- [Path API Reference](docs/Path_API.md)
