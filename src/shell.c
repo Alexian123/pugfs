@@ -2,6 +2,7 @@
 #include "disk_img.h"
 #include "path.h"
 #include "shell_progs.h"
+#include "time_utils.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -216,9 +217,12 @@ static int _shell_execute_1_arg(PUGFS *fs, const char *cmd, const char *arg1) {
 
         // print the entries
         struct pugfs_filestat stats;
+        char creation_time[32], access_time[32];
         while ((res = pugfs_lsdir_next(fs, &stats)) == 1) {
-            printf("%x %lu %u %u %c %s\n", stats.attributes, stats.size, stats.creation_ts, 
-                stats.last_access_ts, stats.type == PUGFS_FILE_FILE ? 'F' : 'D', stats.name);
+            ts_to_string(stats.creation_ts, creation_time, sizeof(creation_time));
+            ts_to_string(stats.last_access_ts, access_time, sizeof(access_time));
+            printf("%x %lu\t%s\t%s\t%c %s\n", stats.attributes, stats.size, creation_time, access_time,
+                stats.type == PUGFS_FILE_FILE ? 'F' : 'D', stats.name);
         }
         if (res < 0) {
             return res;

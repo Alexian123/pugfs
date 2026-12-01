@@ -63,8 +63,6 @@ enum pugfs_error_codes
     PUGFS_ERR_UNKNOWN = -100
 };
 
-// TODO: add real timestamps 
-
 int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_cluster);
 PUGFS* pugfs_mount(DISK_IMG *img);
 void pugfs_destroy(PUGFS *fs);

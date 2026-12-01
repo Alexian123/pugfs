@@ -1,5 +1,6 @@
 #include "pugfs.h"
 #include "path.h"
+#include "time_utils.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -419,7 +420,7 @@ int pugfs_touch(PUGFS *fs, PATH *path) {
     if (res == 0) {
         // file already exists
 
-        entry.last_access_ts = 1; // TODO: set to now
+        entry.last_access_ts = get_now_ts();
 
         res = _pugfs_write_dir_entry_to_data_cluster(fs, cluster_index, index_in_cluster, &entry);
         if (res < 0) return PUGFS_ERR_WRITE_FAIL;
@@ -678,7 +679,7 @@ int pugfs_copy(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     memcpy(dst_entry.reserved, src_entry.reserved, sizeof(dst_entry.reserved));
     dst_entry.size_lo = src_entry.size_lo;
     dst_entry.size_hi = src_entry.size_hi;
-    dst_entry.last_access_ts = 1; // TODO: set to now
+    dst_entry.last_access_ts = get_now_ts();
 
     // if copying a file, it's easy
     if (dst_entry.type == PUGFS_DIR_ENTRY_TYPE_FILE) {
@@ -778,7 +779,7 @@ int pugfs_move(PUGFS *fs, PATH *src, PATH *dst, int overwrite) {
     memcpy(&dst_entry, &src_entry, sizeof(struct pugfs_dir_entry));
     // overwrite the name
     memcpy(dst_entry.name, dst_name, PUGFS_FILENAME_BYTES);
-    dst_entry.last_access_ts = 1; // TODO: set to now
+    dst_entry.last_access_ts = get_now_ts();
 
     // write the dst entry back to disk
     res = _pugfs_write_dir_entry_to_data_cluster(fs, dst_cluster_index, dst_index_in_cluster, &dst_entry);
@@ -1753,8 +1754,8 @@ static int _pugfs_create_new_dir_entry_absolute(
     new_entry.type = type;
     new_entry.size_lo = 0;
     new_entry.size_hi = 0;
-    new_entry.creation_ts = 0; // TODO: set to current timestamp
-    new_entry.last_access_ts = 0; // TODO: set to current timestamp
+    new_entry.creation_ts = get_now_ts();
+    new_entry.last_access_ts = new_entry.creation_ts;
     new_entry.starting_cluster_index = 0; // will be allocated later
     new_entry.attributes = 0; // no special attributes
     strncpy((char*)new_entry.name, new_entry_name, PUGFS_FILENAME_BYTES - 1);
@@ -2085,7 +2086,7 @@ static int _pugfs_copy_dir_contents_rec(PUGFS *fs, const struct pugfs_dir_entry 
 
         // prepare new entry
         memcpy(&new_entry, &iter.current, sizeof(new_entry));
-        new_entry.last_access_ts = 1; // TODO: set to now
+        new_entry.last_access_ts = get_now_ts();
 
         if (iter.current.type == PUGFS_DIR_ENTRY_TYPE_FILE) {
             // duplicate cluster chain
