@@ -1,31 +1,32 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g -Iinclude
-LDFLAGS =
 
 BUILD_DIR = build
-BIN = $(BUILD_DIR)/pugfs
+APPS_DIR = apps
 
 SOURCES_C = $(shell find src -type f -name "*.c")
 OBJECTS_C = $(patsubst %.c,$(BUILD_DIR)/obj/%.o,$(SOURCES_C))
 HEADERS_C = $(shell find include src -type f -name "*.h" 2>/dev/null)
 DEPS = $(OBJECTS_C:.o=.d)
 
-.PHONY: all run clean
+.PHONY: all clean
 
-all: $(BIN)
+all: $(BUILD_DIR)/pugfs_shell $(BUILD_DIR)/pugfs_formatter
 
-$(BIN): $(OBJECTS_C)
+$(BUILD_DIR)/pugfs_shell: $(APPS_DIR)/pugfs_shell.c $(OBJECTS_C)
 	@mkdir -p $(@D)
-	$(CC) -o $@ $^ $(LDFLAGS)
+	$(CC) -o $@ $^ $(CFLAGS)
+	@echo "--> Built executable: $@"
+
+$(BUILD_DIR)/pugfs_formatter: $(APPS_DIR)/pugfs_formatter.c $(OBJECTS_C)
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ $(CFLAGS)
 	@echo "--> Built executable: $@"
 
 $(BUILD_DIR)/obj/%.o: %.c $(HEADERS_C)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 	@echo "--> Compiled: $<"
-
-run: all
-	./$(BIN) 512 ./test.img
 
 clean:
 	rm -rf $(BUILD_DIR)

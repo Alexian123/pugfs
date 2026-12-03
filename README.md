@@ -15,9 +15,10 @@
 
 PugFS is a very simple filesystem created for the mops-os project. It is similar to the FAT filesystem, with some simplifications and quality of life improvements. 
 
-This repository contains the PugFS library, an interactive shell, and utilities for working with disk images and paths. 
+This repository contains the PugFS library, an interactive shell, an image formatter, and utilities for working with disk images and paths. 
 
-The main program runs the shell, which can be used to manage the files in disk images formatted with pugfs. Typing **help** inside the shell will provide a list of all the available commands.
+The shell can be used to manage the files in disk images formatted with pugfs. Typing **help** inside the shell will provide a list of all the available commands.
+The formatter writes a valid PugFS header to an existing image.
 
 ---
 
@@ -30,27 +31,43 @@ An image can be created manually with **dd**, or by calling the following script
 
 ---
 
-## Building and running the shell
-
-The path *./test.img* is hardcoded in the makefile for testing purposes. Using a different path will require editing the makefile or running the program manually.
+## Building
 
 ```sh
-make clean run
+make clean && make
 ```
-
-The program will try to mount the provided image file. If it cannot find a valid pugfs header at the beginning of the image, the program will ask the user for permission to format it. After formatting, the image will be mounted and the shell will start.
 
 ---
 
-## Running without the makefile
+## Running the shell
 
 ```sh
-pugfs 512 ./test.img
+./build/pugfs_shell 512 ./test.img
 ```
 
 The first argument represents the sector size (in bytes) required by the disk image utility. It must be a multiple of *512*, but no larger than *4096*.
 
 The second argument represents the path to the disk image file. Ideally, it should be large enough to contain at least 200 sectors and its contents should be zeroed before attempting to format it.
+
+The program will try to mount the provided image file. If it cannot find a valid pugfs header at the beginning of the image, the program will ask the user for permission to format it, using default values for the reserved sectors count and cluster size. 
+After formatting, the image will be mounted and the shell will start.
+---
+
+## Running the formatter
+
+```sh
+./build/pugfs_formatter 512 200 1 ./test.img
+```
+
+The first argument represents the sector size (in bytes) required by the disk image utility. It must be a multiple of *512*, but no larger than *4096*.
+
+The second argument represents the reserved sectors count. For safety, it should be greater than 200.
+
+The third argument represents the number of sectors per cluster. Safe choices are 1 or 2.
+
+The fourth argument represents the path to the disk image file.
+
+Optionally, `-f` can be used as a fifth argument to forcefully format the image in the case that it already contains a valid PugFS header.
 
 ---
 
