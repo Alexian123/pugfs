@@ -299,7 +299,21 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
     PUGFS *fs = _pugfs_create(img);
     if (!fs) return PUGFS_ERR_NO_MEMORY;
 
-    // create and write the header
+    // seek to the first sector of the disk
+    res = disk_img_stream_seek(fs->stream, 0, 0);
+    if (res != 0) {
+        res = PUGFS_ERR_STREAM_SEEK_FAIL;
+        goto format_exit;
+    }
+
+    // read the first 3 bytes of the first sector, as they may contain a short jump + nop
+    res = disk_img_stream_read_bytes(fs->stream, 3, fs->header.padding);
+    if (res != 3) {
+        res = PUGFS_ERR_READ_FAIL;
+        goto format_exit;
+    }
+
+    // create the header
     fs->header.magic = PUGFS_MAGIC_NUMBER;
     fs->header.version = PUGFS_VERSION;
     fs->header.sector_size = disk_sector_size;
@@ -314,6 +328,15 @@ int pugfs_format(DISK_IMG *img, uint32_t reserved_sectors, uint16_t sectors_per_
     fs->header.data_sectors = data_sectors;
     fs->header.root_dir_starting_index = 1; // entry 1 in FTable
     fs->header.checksum = _pugfs_header_checksum(&fs->header);
+
+    // seek to the first sector of the disk
+    res = disk_img_stream_seek(fs->stream, 0, 0);
+    if (res != 0) {
+        res = PUGFS_ERR_STREAM_SEEK_FAIL;
+        goto format_exit;
+    }
+
+    // write the header
     res = disk_img_stream_write_bytes(fs->stream, sizeof(struct pugfs_header), &fs->header);
     if (res != sizeof(struct pugfs_header)) {
         res = PUGFS_ERR_WRITE_FAIL;
