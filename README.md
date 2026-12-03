@@ -51,6 +51,7 @@ The second argument represents the path to the disk image file. Ideally, it shou
 
 The program will try to mount the provided image file. If it cannot find a valid pugfs header at the beginning of the image, the program will ask the user for permission to format it, using default values for the reserved sectors count and cluster size. 
 After formatting, the image will be mounted and the shell will start.
+
 ---
 
 ## Running the formatter
