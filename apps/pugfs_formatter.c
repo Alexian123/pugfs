@@ -60,5 +60,6 @@ int main(int argc, char **argv) {
     }
 
     printf("Successfully formatted pugfs image: %s\n", image_path);
+    disk_img_close(img);
     return 0;
 }

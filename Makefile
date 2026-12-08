@@ -11,7 +11,7 @@ DEPS = $(OBJECTS_C:.o=.d)
 
 .PHONY: all clean
 
-all: $(BUILD_DIR)/pugfs_shell $(BUILD_DIR)/pugfs_formatter
+all: $(BUILD_DIR)/pugfs_shell $(BUILD_DIR)/pugfs_formatter $(BUILD_DIR)/pugfs_importer
 
 $(BUILD_DIR)/pugfs_shell: $(APPS_DIR)/pugfs_shell.c $(OBJECTS_C)
 	@mkdir -p $(@D)
@@ -19,6 +19,11 @@ $(BUILD_DIR)/pugfs_shell: $(APPS_DIR)/pugfs_shell.c $(OBJECTS_C)
 	@echo "--> Built executable: $@"
 
 $(BUILD_DIR)/pugfs_formatter: $(APPS_DIR)/pugfs_formatter.c $(OBJECTS_C)
+	@mkdir -p $(@D)
+	$(CC) -o $@ $^ $(CFLAGS)
+	@echo "--> Built executable: $@"
+
+$(BUILD_DIR)/pugfs_importer: $(APPS_DIR)/pugfs_importer.c $(OBJECTS_C)
 	@mkdir -p $(@D)
 	$(CC) -o $@ $^ $(CFLAGS)
 	@echo "--> Built executable: $@"

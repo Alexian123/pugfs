@@ -15,7 +15,7 @@
 
 PugFS is a very simple filesystem created for the mops-os project. It is similar to the FAT filesystem, with some simplifications and quality of life improvements. 
 
-This repository contains the PugFS library, an interactive shell, an image formatter, and utilities for working with disk images and paths. 
+This repository contains the PugFS library, an interactive shell, an image formatter, a file importer, and utilities for working with disk images and paths. 
 
 The shell can be used to manage the files in disk images formatted with pugfs. Typing **help** inside the shell will provide a list of all the available commands.
 The formatter writes a valid PugFS header to an existing image.
@@ -69,6 +69,22 @@ The third argument represents the number of sectors per cluster. Safe choices ar
 The fourth argument represents the path to the disk image file.
 
 Optionally, `-f` can be used as a fifth argument to forcefully format the image in the case that it already contains a valid PugFS header.
+
+---
+
+## Running the importer
+
+```sh
+./build/pugfs_impoerter 512 ./test.img ./test.txt "0:/test.txt"
+```
+
+The first argument represents the sector size (in bytes) required by the disk image utility. It must be a multiple of *512*, but no larger than *4096*.
+
+The second argument represents the path to the disk image file.
+
+The third argument represents the path to the host file to be imported into PugFS. This must be a file and not a directory!
+
+The fourth argument represents the destination path (absolute) inside PugFS. The parent directory must exist, otherwise the operation will fail.
 
 ---
 
