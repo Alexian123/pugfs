@@ -75,7 +75,7 @@ Optionally, `-f` can be used as a fifth argument to forcefully format the image 
 ## Running the importer
 
 ```sh
-./build/pugfs_impoerter 512 ./test.img ./test.txt "0:/test.txt"
+./build/pugfs_importer 512 ./test.img ./test.txt "0:/test.txt"
 ```
 
 The first argument represents the sector size (in bytes) required by the disk image utility. It must be a multiple of *512*, but no larger than *4096*.
